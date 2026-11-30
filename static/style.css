@@ -44,3 +44,6 @@
 
 .focus-mode #header-streak{display:none}.focus-mode[data-theme]{--blue:#40566b;--purple:#496780;--bg:#f7f8fc}.focus-mode[data-card]{--card-bg:white;--card-border:#e6e8f1}
 @media(max-width:560px){#header-streak{display:none}.navwrap .brand{margin-right:0}.profile-nav{margin-left:auto}.profile-nav .localbadge{font-size:10px;padding:4px 7px}}
+
+/* v2.1.1: explicit status and usable forms */
+.startup-notice{max-width:1100px;margin:14px auto;padding:12px 18px;background:#eef2ff;border:1px solid #cdd5fd;border-radius:8px;color:#303e76;font-size:14px}.startup-error,.modal-error{color:#9d263b;background:#fff0f1;border:1px solid #efb7bf;padding:10px;border-radius:8px}.modal-error{margin-top:12px}#new-upload-class{margin-top:8px}#modal-body form .primary{margin-top:12px}.course-panel .row{flex-wrap:wrap}.shop-tabs button{font-size:14px}.shop-card .cosmetic-preview{flex-shrink:0}

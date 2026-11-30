@@ -1,4 +1,11 @@
-# Verification
-Passed: Node syntax checks; simulated IndexedDB data-layer tests for existing features plus 37-item catalog, legacy migration, independent loadouts, invalid purchases, class assignment, source correction protection, capped generation, AI difficulty plumbing, TSV imports and study streak; mocked Gemini adapter tests; mocked OCR worker tests; Python deployment build tests with dummy key and missing key.
+# v2.1.1 testing
 
-Not verified: actual browser end-to-end rendering, responsive layout, OCR on real scans, live Gemini calls, or remote deployment. Chromium navigation was blocked by the execution environment (ERR_BLOCKED_BY_ADMINISTRATOR). The site was not changed on GitHub. Use the README checklist after deployment.
+Passed in the packaging environment:
+
+- `node tests/test_api.cjs`
+- `node tests/test_direct_gemini.cjs`
+- `node tests/test_ocr.cjs`
+- `python tests/test_build.py`
+- `python tests/test_ui.py` (requires Python Playwright and Chromium; set CHROMIUM_PATH if different)
+
+The UI test uses real Chromium rendering and clicks on the actual app scripts, with a simulated IndexedDB store, no external network, and a blank-document test harness. It is not an end-to-end live deployment test. Real Gemini/OCR services and live persistent browser data still require verification. See V2.1-FIX.md for exact tested behaviors and manual deployment instructions.

@@ -43,6 +43,7 @@
   function dayKey(d=new Date()){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
   function streak(p){const days=new Set(p.studyDays);const d=new Date();if(!days.has(dayKey(d)))d.setDate(d.getDate()-1);let n=0;while(days.has(dayKey(d))){n++;d.setDate(d.getDate()-1);}return n;}
   const courseOf=v=>typeof v==='string'?v.trim().slice(0,80):'';
+  const classNames=values=>[...new Set((Array.isArray(values)?values:[]).map(courseOf).filter(v=>v&&v!=='*'))].sort((a,b)=>a.localeCompare(b));
   const defaultProfile = () => ({id:'profile', coins:0, unlocked:['lavender'], equipped:'lavender', rewardedIds:[]});
   let uploadProgress = () => {};
   let dbPromise;
@@ -91,6 +92,11 @@
   const brief = m => ({id:m.id,title:m.title,course:m.course||'',difficulty:m.difficulty||'standard',review:m.items.filter(i=>i.status==='review').length,kind:m.kind,created:m.created,updated:m.updated,source_ids:m.source_ids,
     mode:m.mode,version:m.version,count:m.items.length,known:m.items.filter(i=>i.status==='known').length});
   async function profile() {return normalizeProfile(await get('settings','profile'));}
+  async function savedClasses(){return classNames((await get('settings','classes'))?.names);}
+  async function addClass(name){
+    name=needed(name,'Class name',80);if(name==='*')error('Choose a different class name.');
+    return transaction(['settings'],'readwrite',(tx,set)=>{const store=tx.objectStore('settings'),req=store.get('classes');req.onsuccess=()=>{const names=classNames([...(req.result?.names||[]),name]);store.put({id:'classes',names});set({name,names});};});
+  }
   const sourceUnits = async sourceIds => {
     if(!Array.isArray(sourceIds)||!sourceIds.length||sourceIds.length>12 || sourceIds.some(s=>typeof s!=='string'))error('Choose 1–12 source files.');
     const docs=await Promise.all([...new Set(sourceIds)].map(s=>get('documents',s)));
@@ -303,14 +309,15 @@
     }).catch(e=>error(e?.message?.includes('Abort')?'Study set changed in another tab. Reload it and try again.':e.message));
   }
   async function handle(rawPath,method='GET',body) {
-    const path=new URL(rawPath,location.href);
+    const path=new URL(rawPath,'https://notepilot.invalid/');
     const bits=path.pathname.split('/').filter(Boolean);
     // The UI uses API-shaped methods, but all data is stored in the visitor's own IndexedDB.
     if(bits[0]!=='api')error('Unknown action.');
     if(bits[1]==='state'&&method==='GET'){
-      const [docs,mats]=await Promise.all([all('documents'),all('materials')]);
-      return {documents:docs.sort((a,b)=>b.created.localeCompare(a.created)).map(summary),materials:mats.sort((a,b)=>b.updated.localeCompare(a.updated)).map(brief),ai_model:(window.NOTEPILOT_CONFIG?.geminiApiKey && window.NOTEPILOT_CONFIG.geminiApiKey!=='PASTE_YOUR_GEMINI_API_KEY_HERE')?'Gemini (browser API)':null};
+      const [docs,mats,classes]=await Promise.all([all('documents'),all('materials'),savedClasses()]);
+      return {classes:classNames([...classes,...docs.map(d=>d.course),...mats.map(m=>m.course)]),documents:docs.sort((a,b)=>b.created.localeCompare(a.created)).map(summary),materials:mats.sort((a,b)=>b.updated.localeCompare(a.updated)).map(brief),ai_model:(window.NOTEPILOT_CONFIG?.geminiApiKey && window.NOTEPILOT_CONFIG.geminiApiKey!=='PASTE_YOUR_GEMINI_API_KEY_HERE')?'Gemini (browser API)':null};
     }
+    if(bits[1]==='classes'&&method==='POST')return addClass(body.name);
     if(bits[1]==='upload'&&method==='POST'){
       const files=body.getAll('files');
       const ocrMode=body.get('ocr_mode')||'auto';
@@ -346,7 +353,7 @@
       }
     }
     if(bits[1]==='import-cards'&&method==='POST'){
-      const title=needed(body.title,'Title',150),text=needed(body.text,'Flashcards',300000);
+      const title=needed(body.title,'Title',150);needed(body.text,'Flashcards',300000);const text=body.text;
       const rows=text.split(/\r?\n/).filter(x=>x.trim()).map((line,i)=>{const pos=line.indexOf('\t');if(pos<1)error('Line '+(i+1)+' needs a tab between term and definition.');return [needed(line.slice(0,pos),'Term',1500),needed(line.slice(pos+1),'Definition',8000)];});
       if(rows.length>500)error('Import up to 500 cards.');
       const did=id(),mid=id(),now=stamp(),course=courseOf(body.course);
@@ -515,8 +522,8 @@
     document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
   }
   async function exportWorkspace(){
-    const [documents,materials,p]=await Promise.all([all('documents'),all('materials'),profile()]);
-    const blob=new Blob([JSON.stringify({format:'notepilot-backup-v1',created:stamp(),documents,materials,profile:p},null,2)],{type:'application/json'});
+    const [documents,materials,p,classes]=await Promise.all([all('documents'),all('materials'),profile(),savedClasses()]);
+    const blob=new Blob([JSON.stringify({format:'notepilot-backup-v1',created:stamp(),documents,materials,classes,profile:p},null,2)],{type:'application/json'});
     const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='notepilot-workspace-backup.json';
     document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
   }
@@ -529,14 +536,16 @@
     for(const d of backup.documents){if(typeof d.id!=='string'||typeof d.name!=='string'||!Array.isArray(d.units)||d.units.some(u=>typeof u.text!=='string'||typeof u.id!=='string'))error('Backup contains an invalid source.');}
     const ids=new Set(backup.documents.map(d=>d.id));
     for(const m of backup.materials){if(typeof m.id!=='string'||!Array.isArray(m.source_ids)||!m.source_ids.every(x=>ids.has(x))||!Array.isArray(m.items)||!['flashcards','guide','exam'].includes(m.kind))error('Backup contains an invalid study set or missing source.');}
+    const classes=classNames([...(await savedClasses()),...classNames(backup.classes)]);
     await transaction(['documents','materials','settings'],'readwrite',tx=>{
+      tx.objectStore('settings').put({id:'classes',names:classes});
       const docs=tx.objectStore('documents'),materials=tx.objectStore('materials');
       backup.documents.forEach(d=>docs.put(d));backup.materials.forEach(m=>materials.put(m));
       if(backup.profile&&typeof backup.profile.coins==='number'&&Array.isArray(backup.profile.unlocked))tx.objectStore('settings').put(normalizeProfile({...backup.profile,id:'profile'}));
     });
     return {documents:backup.documents.length,materials:backup.materials.length};
   }
-  window.NotePilotLocal={api:handle,exportSet,exportWorkspace,importWorkspace,profile,
+  window.NotePilotLocal={version:'2.1.1',api:handle,exportSet,exportWorkspace,importWorkspace,profile,
     setUploadProgress:fn=>{uploadProgress=typeof fn==='function'?fn:()=>{};}
   };
 })();

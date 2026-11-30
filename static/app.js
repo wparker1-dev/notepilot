@@ -1,6 +1,6 @@
 "use strict";
 const $ = id => document.getElementById(id);
-const state = {documents:[], materials:[], selected:new Set(), model:null, material:null, order:[], position:0, flipped:false, filter:'all', helper:'ask', examDrafts:{}, busy:false, chatBusy:false, shop:null};
+const state = {documents:[], materials:[], classes:[], selected:new Set(), model:null, material:null, order:[], position:0, flipped:false, filter:'all', helper:'ask', examDrafts:{}, busy:false, chatBusy:false, shop:null};
 const names={flashcards:'Flashcards',guide:'Study guide',exam:'Practice exam'};
 const icons={flashcards:'▤',guide:'▧',exam:'✓'};
 let toastTimer, routeSerial=0;
@@ -8,13 +8,13 @@ function el(tag, className, text) {const n=document.createElement(tag);if(classN
 function button(text, cls, action) {const n=el('button',cls,text);n.type='button';n.addEventListener('click',action);return n;}
 function toast(text,error=false){clearTimeout(toastTimer);$('toast').textContent=text;$('toast').className=error?'error':'';$('toast').hidden=false;toastTimer=setTimeout(()=>$('toast').hidden=true,error?9000:4000);}
 async function api(path,method='GET',data){return window.NotePilotLocal.api(path,method,data);}
-async function guard(fn){try{await fn();}catch(e){toast(e.message,true);}}
+async function guard(fn){try{await fn();}catch(e){const message=e?.message||String(e);if($('modal').open){let status=$('modal-error');if(!status){status=el('p','modal-error');status.id='modal-error';status.setAttribute('role','alert');$('modal-body').append(status);}status.textContent=message;}else toast(message,true);console.error(e);}}
 function modal(title,body){$('modal-title').textContent=title;$('modal-body').replaceChildren(body);if(!$('modal').open)$('modal').showModal();}
 function confirmAction(title,description,action){const box=el('div');box.append(el('p','muted',description));const row=el('div','row');row.append(button('Cancel','secondary',()=>$('modal').close()),button('Confirm','primary',()=>guard(async()=>{await action();$('modal').close();})));box.append(row);modal(title,box);}
 function date(value){return new Date(value).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});}
 async function refresh(){
  const [response,shop]=await Promise.all([api('/api/state'),api('/api/shop')]);
- state.documents=response.documents;state.materials=response.materials;state.model=response.ai_model;state.shop=shop;updateFolders();if(state.model&&!state.initialMode){$('gen-mode').value='ai';state.initialMode=true;}if(!state.model)$('gen-mode').value='rules';updateFlashcardOptions();
+ state.documents=response.documents;state.materials=response.materials;state.classes=response.classes||[];state.model=response.ai_model;state.shop=shop;updateFolders();if(state.model&&!state.initialMode){$('gen-mode').value='ai';state.initialMode=true;}if(!state.model)$('gen-mode').value='rules';updateFlashcardOptions();
  const ids=new Set(response.documents.map(d=>d.id));
  state.selected=new Set([...state.selected].filter(id=>ids.has(id)));
  for(const select of document.querySelectorAll('#gen-mode, #chat-mode'))select.querySelector('[value="ai"]').disabled=!state.model;
@@ -46,6 +46,7 @@ let shopCategory='avatar';
 function renderShop(){
  if(!state.shop)return;
  const {profile,catalog,streak}=state.shop,load=profile.loadout;
+ if(!Array.isArray(catalog)||!load)throw new Error('Mismatched website assets. Reload NotePilot using Ctrl+Shift+R.');
  const item=id=>catalog.find(c=>c.id===id);
  const root=document.documentElement;
  root.dataset.theme=load.theme;root.dataset.card=load.card;root.dataset.frame=load.frame;
@@ -69,12 +70,27 @@ function renderShop(){
   action.disabled=equipped||(!unlocked&&profile.coins<c.cost);card.append(action);box.append(card);
  }
 }
-function updateFolders(){const values=[...new Set([...state.documents,...state.materials].map(d=>d.course||'').filter(Boolean))].sort();$('course-options').replaceChildren(...values.map(v=>{const o=el('option');o.value=v;return o;}));for(const id of ['source-folder','generate-folder','library-folder']){const select=$(id),old=select.value;select.replaceChildren(...[['*','All classes'],['','Unfiled'],...values.map(v=>[v,v])].map(([v,t])=>{const o=el('option','',t);o.value=v;return o;}));select.value=[...select.options].some(o=>o.value===old)&&select.dataset.initialized?old:'*';select.dataset.initialized='1';}}
+function updateFolders(){const values=[...new Set([...state.classes,...[...state.documents,...state.materials].map(d=>d.course||'')].filter(Boolean))].sort((a,b)=>a.localeCompare(b));$('course-options').replaceChildren(...values.map(v=>{const o=el('option');o.value=v;return o;}));for(const id of ['source-folder','generate-folder','library-folder']){const select=$(id),old=select.value;select.replaceChildren(...[['*','All classes'],['','Unfiled'],...values.map(v=>[v,v])].map(([v,t])=>{const o=el('option','',t);o.value=v;return o;}));select.value=[...select.options].some(o=>o.value===old)&&select.dataset.initialized?old:'*';select.dataset.initialized='1';}}
+function createClass(target){const box=el('form'),label=el('label','','Class name'),input=el('input');input.id='new-class-name';input.required=true;input.maxLength=80;input.placeholder='e.g. CS 382';label.htmlFor=input.id;const submit=el('button','primary','Create class');submit.type='submit';box.append(label,input,submit);box.addEventListener('submit',e=>{e.preventDefault();guard(async()=>{submit.disabled=true;try{const result=await api('/api/classes','POST',{name:input.value});await refresh();if(target==='upload'){$('upload-course').value=result.name;$('source-folder').value=result.name;renderSources();}else{$('library-folder').value=result.name;renderLibrary();}$('modal').close();toast('Created class: '+result.name);}finally{submit.disabled=false;}});});modal('Create class',box);input.focus();}
+$('new-class').addEventListener('click',()=>createClass('library'));
+$('new-upload-class').addEventListener('click',()=>createClass('upload'));
 async function moveFolder(type,id,course){const box=el('div'),input=el('input');input.value=course||'';input.maxLength=80;input.setAttribute('list','course-options');box.append(el('p','muted','Enter a class name or leave blank to move to Unfiled.'),input,button('Save class','primary',()=>guard(async()=>{await api('/api/'+type+'/'+id,'PUT',{course:input.value});$('modal').close();await refresh();toast('Class folder updated.');})));modal('Move to class folder',box);}
 for(const id of ['source-folder','generate-folder'])$(id).addEventListener('change',renderSources);
 $('library-folder').addEventListener('change',renderLibrary);
 $('resume-review').addEventListener('click',()=>{const folder=$('library-folder').value;const m=state.materials.filter(m=>folder==='*'||(m.course||'')===folder).sort((a,b)=>b.review-a.review).find(m=>m.review>0);if(!m){toast('No items marked for review in this class.');return;}state.resumeWeak=m.id;location.hash='study/'+m.id;});
-$('import-cards').addEventListener('click',()=>{const form=el('div'),title=el('input'),course=el('input'),text=el('textarea');title.placeholder='Set title';course.placeholder='Class folder (optional)';course.setAttribute('list','course-options');text.rows=8;text.placeholder='Term\tDefinition (one pair per line)';form.append(el('p','muted','Paste tab-separated flashcards exported from Quizlet or another tool. Choose a tab between term and definition and a new line between cards.'),title,course,text,button('Import cards','primary',()=>guard(async()=>{const out=await api('/api/import-cards','POST',{title:title.value,course:course.value,text:text.value});$('modal').close();await refresh();location.hash='study/'+out.id;toast(`Imported ${out.count} cards.`);})));modal('Import flashcards',form);});
+$('import-cards').addEventListener('click',()=>{
+ const form=el('form'),title=el('input'),course=el('input'),text=el('textarea'),file=el('input');
+ title.id='import-title';title.required=true;title.maxLength=150;title.placeholder='e.g. Exam 1';
+ course.id='import-course';course.maxLength=80;course.placeholder='Class folder (optional)';course.setAttribute('list','course-options');const selected=$('library-folder').value;if(selected!=='*')course.value=selected;
+ text.id='import-text';text.rows=8;text.required=true;text.placeholder='CPU\tCentral processing unit\nRAM\tRandom access memory';file.id='import-file';file.type='file';file.accept='.tsv,.txt,text/plain,text/tab-separated-values';
+ function field(label,input){const l=el('label','',label);l.htmlFor=input.id;form.append(l,input);}
+ form.append(el('p','muted','Paste flashcards exported from Quizlet or upload a TSV/TXT file. Each line needs a term, a tab, and a definition.'));
+ field('Set title',title);field('Class folder',course);field('Choose a TSV or TXT file (optional)',file);field('Flashcards',text);
+ const submit=el('button','primary','Import cards');submit.type='submit';form.append(submit);
+ file.addEventListener('change',()=>guard(async()=>{const f=file.files[0];if(!f)return;if(f.size>1200000)throw new Error('File too large. Import up to 500 cards.');text.value=await f.text();if(!title.value)title.value=f.name.replace(/\.[^.]+$/,'');}));
+ form.addEventListener('submit',e=>{e.preventDefault();guard(async()=>{submit.disabled=true;try{const out=await api('/api/import-cards','POST',{title:title.value,course:course.value,text:text.value});$('modal').close();await refresh();location.hash='study/'+out.id;toast(`Imported ${out.count} cards.`);}finally{submit.disabled=false;}});});
+ modal('Import flashcards',form);title.focus();
+});
 $('export-tsv').addEventListener('click',()=>guard(()=>NotePilotLocal.exportSet(state.material.id,'tsv')));
 function setFocus(value){document.documentElement.classList.toggle('focus-mode',value);$('focus-toggle').setAttribute('aria-pressed',String(value));$('focus-toggle').textContent=value?'Exit focus':'Focus mode';try{localStorage.setItem('notepilot-focus',String(value));}catch{}}
 $('focus-toggle').addEventListener('click',()=>setFocus(!document.documentElement.classList.contains('focus-mode')));try{setFocus(localStorage.getItem('notepilot-focus')==='true');}catch{}
@@ -100,7 +116,7 @@ $('ask-tab').addEventListener('click',()=>{state.helper='ask';updateHelperTabs()
 $('chat-form').addEventListener('submit',e=>{e.preventDefault();guard(async()=>{if(state.chatBusy)return;const item=currentItem();if(!item)throw new Error('Select a study item first.');if(state.helper==='revise'&&(!state.model||$('chat-mode').value!=='ai'))throw new Error('Select Gemini AI mode to propose a revision. Manual edits work without AI.');const mid=state.material.id,message=$('chat-input').value,helper=state.helper;state.chatBusy=true;$('chat-send').disabled=true;$('chat-send').textContent='Working…';try{if(helper==='revise'){const out=await api(`/api/materials/${mid}/revise`,'POST',{instruction:message,item_id:item.id});if(state.material.id===mid&&location.hash==='#study/'+mid)showProposal(out,mid);else toast('Revision preview finished. Reopen the study set to request it again.');}else{await api(`/api/materials/${mid}/chat`,'POST',{message,item_id:item.id,mode:$('chat-mode').value});if(state.material.id===mid)await reloadMaterial();}$('chat-input').value='';}finally{state.chatBusy=false;$('chat-send').disabled=false;updateHelperTabs();}});});
 window.NotePilotLocal.setUploadProgress(message => { $('upload-status').textContent = message; });
 window.addEventListener('hashchange',()=>guard(route));window.addEventListener('keydown',e=>{if($('study-view').hidden||$('modal').open||/INPUT|TEXTAREA|SELECT|BUTTON/.test(document.activeElement.tagName))return;if(e.code==='Space'&&state.material?.kind!=='guide'){e.preventDefault();state.flipped=!state.flipped;renderStudy();}if(e.key==='ArrowRight'&&!$('next').disabled)$('next').click();if(e.key==='ArrowLeft'&&!$('previous').disabled)$('previous').click();});
-guard(async()=>{await refresh();await route();});
+(async()=>{try{if(window.NotePilotLocal?.version!=='2.1.1')throw new Error('Mismatched website assets. Reload NotePilot using Ctrl+Shift+R.');await refresh();await route();$('startup-notice').hidden=true;}catch(e){$('startup-notice').textContent='NotePilot could not start: '+(e?.message||String(e));$('startup-notice').classList.add('startup-error');console.error(e);}})();
 
 
 // Full coverage is optional and only applies to rule-based flashcards.

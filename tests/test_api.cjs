@@ -45,6 +45,7 @@ vm.runInThisContext(fs.readFileSync(__dirname+'/../static/web_api.js','utf8'));
 const api=window.NotePilotLocal.api;
 (async()=>{
  const baseline=await api('/api/state');assert.deepEqual(baseline.documents,[]);
+ assert.deepEqual(baseline.classes,[]);await api('/api/classes','POST',{name:'CS 382'});await api('/api/classes','POST',{name:'CS 382'});assert.deepEqual((await api('/api/state')).classes,['CS 382']);await assert.rejects(api('/api/classes','POST',{name:'*'}));
  const note=Array.from({length:10},(_,i)=>`Biology concept ${i}: Enzyme mechanism ${i} describes how the reactants interact with each other during a controlled metabolic process.`).join('\n');
  const {id:sourceId}=await api('/api/paste','POST',{title:'Class biology notes',text:note});
  assert.equal((await api('/api/state')).documents.length,1);

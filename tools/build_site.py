@@ -5,6 +5,7 @@ IMPORTANT: The key will be visible to all visitors in the published config.js.
 No secret is printed, checked into Git, or written outside the _site build folder.
 Use only a disposable, free-tier demonstration key, never a paid key.
 """
+import hashlib
 import json
 import os
 import shutil
@@ -35,7 +36,24 @@ def build() -> None:
         'window.NOTEPILOT_CONFIG = ' + json.dumps(config, ensure_ascii=True) + ';\n',
         encoding='utf-8',
     )
-    print('Created public NotePilot deployment files (API key not printed).')
+    # Immutable asset paths prevent old JS/CSS from being mixed with new HTML.
+    # Use content hashes and the workflow run identity (not the API key).
+    h = hashlib.sha256()
+    for f in [ROOT / 'index.html', ROOT / 'config.js', *sorted((ROOT / 'static').rglob('*'))]:
+        if f.is_file():
+            h.update(str(f.relative_to(ROOT)).encode())
+            h.update(f.read_bytes())
+    h.update((os.environ.get('GITHUB_RUN_ID','') + ':' + os.environ.get('GITHUB_RUN_ATTEMPT','')).encode())
+    version = 'v2.1.1-' + h.hexdigest()[:16]
+    assets = OUTPUT / 'assets' / version
+    shutil.copytree(ROOT / 'static', assets / 'static', dirs_exist_ok=True)
+    shutil.copy2(OUTPUT / 'config.js', assets / 'config.js')
+    html = (ROOT / 'index.html').read_text(encoding='utf-8')
+    import re
+    html = re.sub(r'(src|href)="\./(static/[^"?]+|config\.js)(?:\?[^"\s]*)?"',
+                  lambda m: f'{m[1]}="./assets/{version}/{m[2]}"', html)
+    (OUTPUT / 'index.html').write_text(html, encoding='utf-8')
+    print('Created NotePilot '+version+' (API key not printed).')
 
 
 if __name__ == '__main__':

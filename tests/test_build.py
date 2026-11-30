@@ -1,4 +1,5 @@
 import os
+import re
 import pathlib
 import shutil
 import subprocess
@@ -34,6 +35,13 @@ class BuildTests(unittest.TestCase):
             self.assertTrue((pathlib.Path(d) / '.nojekyll').exists())
             self.assertTrue((pathlib.Path(d) / 'static/ocr.js').exists())
             self.assertTrue((pathlib.Path(d) / 'static/gemini_direct.js').exists())
+            html=(pathlib.Path(d) / 'index.html').read_text()
+            refs=re.findall(r'(?:src|href)="\./(assets/[^"]+)"',html)
+            self.assertEqual(len(refs),6)
+            self.assertEqual(len({ref.split('/')[1] for ref in refs}),1)
+            for ref in refs: self.assertTrue((pathlib.Path(d) / ref).is_file(),ref)
+            self.assertIn('v2.1.1',html)
+            self.assertIn(test_key,(pathlib.Path(d) / next(ref for ref in refs if ref.endswith('/config.js'))).read_text())
 
 if __name__ == '__main__':
     unittest.main()
