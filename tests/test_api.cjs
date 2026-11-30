@@ -77,6 +77,46 @@ const api=window.NotePilotLocal.api;
  await api('/api/shop/equip','POST',{theme:'lavender'});
  assert.equal((await api('/api/shop')).profile.equipped,'lavender');
  assert.ok((await api('/api/state')).materials.length===1);
+ // V2 migration and independently equipped cosmetics.
+ let oldProfile=memoryDB.stores.settings.get('profile');
+ delete oldProfile.loadout;delete oldProfile.studyDays;oldProfile.equipped='ocean';oldProfile.coins=200;
+ memoryDB.stores.settings.set('profile',oldProfile);
+ let shop=await api('/api/shop');assert.equal(shop.catalog.length,37);assert.equal(shop.profile.loadout.theme,'ocean');assert.equal(shop.profile.loadout.avatar,'pilot');
+ await api('/api/shop/buy','POST',{item:'owl'});await api('/api/shop/buy','POST',{item:'notebook'});await api('/api/shop/buy','POST',{item:'gold-frame'});await api('/api/shop/buy','POST',{item:'curious'});
+ shop=await api('/api/shop');assert.deepEqual(shop.profile.loadout,{theme:'ocean',avatar:'owl',card:'notebook',frame:'gold-frame',title:'curious'});assert.equal(shop.profile.coins,60);
+ await assert.rejects(api('/api/shop/buy','POST',{item:'owl'}));await assert.rejects(api('/api/shop/buy','POST',{item:'dragon'}));await assert.rejects(api('/api/shop/equip','POST',{item:'wizard'}));
+ await api('/api/shop/equip','POST',{item:'pilot'});assert.equal((await api('/api/shop')).profile.loadout.card,'notebook');
+ await api('/api/documents/'+sourceId,'PUT',{course:'Biology 101'});await api('/api/materials/'+mid,'PUT',{course:'Biology 101'});
+ let records=await api('/api/state');assert.equal(records.documents[0].course,'Biology 101');assert.equal(records.materials[0].course,'Biology 101');
+ const {id:correction}=await api('/api/paste','POST',{title:'OCR notes',course:'Biology 101',text:'A recognition mistake needs correcting.'});
+ await api('/api/documents/'+correction,'PUT',{units:['Corrected recognition text.']});assert.equal((await api('/api/documents/'+correction)).units[0].text,'Corrected recognition text.');await api('/api/documents/'+correction,'DELETE');
+ await assert.rejects(api('/api/documents/'+sourceId,'PUT',{units:[]}),/locked/);
+ const capped=await api('/api/generate','POST',{title:'Limited cards',kind:'flashcards',mode:'rules',source_ids:[sourceId],count:3,full:false});assert.equal(capped.count,3);
+ let seenDifficulty;window.NotePilotGemini={request:async(task,input)=>{seenDifficulty=input.difficulty;return {items:[{front:'Application question',back:'Source-based answer',refs:[input.sources[0].ref]}]};}};
+ await api('/api/generate','POST',{title:'Application exam',kind:'exam',mode:'ai',source_ids:[sourceId],count:5,difficulty:'application'});assert.equal(seenDifficulty,'application');
+ const imported=await api('/api/import-cards','POST',{title:'Imported',course:'CS',text:'CPU\tCentral processing unit\nRAM\tRandom access memory'});assert.equal(imported.count,2);
+ let importedSet=await api('/api/materials/'+imported.id);assert.equal(importedSet.items[0].front,'CPU');assert.equal(importedSet.sources.length,2);
+ await api('/api/materials/'+imported.id+'/progress','POST',{item_id:importedSet.items[0].id,status:'review',version:importedSet.version});assert.equal((await api('/api/shop')).streak,1);
+ await assert.rejects(api('/api/import-cards','POST',{title:'Bad',text:'no tabs'}),/tab/);
+ console.log('PASS V2: 37 cosmetics, migration, independent equip, insufficient coins, folders, editable OCR, count limit, AI difficulty, TSV import, daily streak');
+
+ // File OCR integration: an image upload becomes a source-linked, stored document.
+ let ocrClosed=0,ocrCalled=0;
+ window.NotePilotOCR={
+   createSession:()=>({recognize:async()=>{ocrCalled++;return 'ATP carries energy throughout cellular processes and is important in biology lectures.';},close:async()=>{ocrClosed++;}}),
+   readableImage:async()=>true
+ };
+ const img=new File([new Uint8Array([137,80,78,71])],'diagram.png',{type:'image/png'});
+ const form=new FormData();form.append('ocr_mode','auto');form.append('files',img);
+ const scanned=await api('/api/upload','POST',form);
+ assert.equal(scanned.ids.length,1);
+ const OCRdoc=await api('/api/documents/'+scanned.ids[0]);
+ assert.ok(OCRdoc.units[0].text.includes('ATP carries energy'));
+ assert.ok(OCRdoc.units[0].label.includes('OCR'));
+ assert.equal(ocrCalled,1);assert.equal(ocrClosed,1);
+ const formNoOCR=new FormData();formNoOCR.append('ocr_mode','off');formNoOCR.append('files',img);
+ await assert.rejects(api('/api/upload','POST',formNoOCR),/enable OCR/);
+ await api('/api/documents/'+scanned.ids[0],'DELETE');
  const snapshot=await api('/api/materials/'+mid);
  await assert.rejects(api(`/api/materials/${mid}/items/${item.id}`,'PUT',{front:'Should fail',back:'Stale write',version:snapshot.version-1}));
  let guide=await api('/api/generate','POST',{title:'Guide',kind:'guide',mode:'rules',source_ids:[sourceId],count:5});
@@ -85,7 +125,7 @@ const api=window.NotePilotLocal.api;
  assert.ok(exam.count>0);
  await assert.rejects(api('/api/documents/'+sourceId,'DELETE'),/Delete the study sets/);
  for(const record of (await api('/api/state')).materials)await api('/api/materials/'+record.id,'DELETE');
- await api('/api/documents/'+sourceId,'DELETE');
+ for(const record of (await api('/api/state')).documents)await api('/api/documents/'+record.id,'DELETE');
  assert.equal((await api('/api/state')).documents.length,0);
  console.log('PASS: persistence, class-specific generation, citations, study progress, no repeat coin rewards, source helper, editing, undo, shop, stale versions, guide, exam, protected source delete');
 })().catch(e=>{console.error('FAIL:',e);process.exitCode=1;});

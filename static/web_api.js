@@ -9,6 +9,40 @@
     {id:'forest', name:'Forest Mint', cost:70, colors:['#087c68','#d8f6ed'], description:'Fresh green study sessions'},
     {id:'sunset', name:'Sunset Peach', cost:110, colors:['#cc5b4d','#fff0df'], description:'A warm and focused look'}
   ];
+  const extraThemes = [
+    ['midnight','Midnight Indigo',90,'#36336d','#e9e6ff'],['rose','Rose Quartz',65,'#a43b72','#fce8f2'],['gold','Golden Hour',100,'#936016','#fff4ce'],['slate','Slate Studio',50,'#40566b','#e7eef4'],['arctic','Arctic Sky',80,'#136c83','#e0f5fa'],['berry','Berry Pop',120,'#8629a0','#f6e3fa']
+  ];
+  extraThemes.forEach(([id,name,cost,a,b])=>THEMES.push({id,name,cost,colors:[a,b],description:'A fresh workspace palette'}));
+  const CATALOG = [
+    ...THEMES.map(t=>({...t,category:'theme'})),
+    ...[
+      ['pilot','Paper Pilot',0,'✈️'],['owl','Night Owl',25,'🦉'],['fox','Clever Fox',40,'🦊'],['robot','Study Bot',55,'🤖'],['cat','Cozy Cat',65,'🐱'],['astronaut','Space Explorer',90,'🧑‍🚀'],['dragon','Pixel Dragon',130,'🐉'],['wizard','Scholar Wizard',160,'🧙'],['penguin','Cool Penguin',75,'🐧']
+    ].map(([id,name,cost,icon])=>({id,name,cost,icon,category:'avatar',description:'Your profile character'})),
+    ...[
+      ['classic','Classic Paper',0,'#ffffff','#e6e8f1'],['notebook','Notebook',30,'#fffdf0','#d5c8a0'],['mint-card','Mint Glass',45,'#effdf5','#70b8a0'],['cosmic-card','Cosmic',85,'#eeeaff','#7560b6'],['peach-card','Peach Fizz',50,'#fff1e8','#e4a188'],['blueprint','Blueprint',100,'#e5f1ff','#5185b7'],['pixel-card','Pixel Arcade',125,'#f2eaff','#8b55b6']
+    ].map(([id,name,cost,a,b])=>({id,name,cost,colors:[a,b],category:'card',description:'Changes the look of your study cards'})),
+    ...[
+      ['plain-frame','Simple Ring',0,'#a5a4b8'],['silver-frame','Silver Ring',30,'#92a6b5'],['gold-frame','Gold Ring',65,'#d4a52d'],['neon-frame','Neon Ring',100,'#a85df4'],['royal-frame','Royal Crown',150,'#e7b348'],['rainbow-frame','Prism Ring',180,'#ec79a8']
+    ].map(([id,name,cost,color])=>({id,name,cost,colors:[color],category:'frame',description:'Decorates your avatar'})),
+    ...[
+      ['learner','Learner',0],['curious','Curiosity Club',20],['focus','Focus Master',50],['ace','Exam Ace',90],['legend','Study Legend',150]
+    ].map(([id,name,cost])=>({id,name,cost,category:'title',description:'A profile title to show off'}))
+  ];
+  const defaults={theme:'lavender',avatar:'pilot',card:'classic',frame:'plain-frame',title:'learner'};
+  function normalizeProfile(raw){
+    const p={...defaultProfile(),...(raw||{})};
+    p.coins=Number.isFinite(p.coins)?Math.max(0,Math.floor(p.coins)):0;
+    p.unlocked=[...new Set([...Object.values(defaults),...(Array.isArray(p.unlocked)?p.unlocked:[])])].filter(id=>CATALOG.some(c=>c.id===id));
+    p.rewardedIds=Array.isArray(p.rewardedIds)?p.rewardedIds:[];
+    p.loadout={...defaults,theme:p.equipped,...p.loadout};
+    for(const key of Object.keys(defaults))if(!CATALOG.some(c=>c.id===p.loadout[key]&&c.category===key&&p.unlocked.includes(c.id)))p.loadout[key]=defaults[key];
+    p.equipped=p.loadout.theme;
+    p.studyDays=[...new Set(Array.isArray(p.studyDays)?p.studyDays.filter(x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)):[])].sort();
+    return p;
+  }
+  function dayKey(d=new Date()){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
+  function streak(p){const days=new Set(p.studyDays);const d=new Date();if(!days.has(dayKey(d)))d.setDate(d.getDate()-1);let n=0;while(days.has(dayKey(d))){n++;d.setDate(d.getDate()-1);}return n;}
+  const courseOf=v=>typeof v==='string'?v.trim().slice(0,80):'';
   const defaultProfile = () => ({id:'profile', coins:0, unlocked:['lavender'], equipped:'lavender', rewardedIds:[]});
   let uploadProgress = () => {};
   let dbPromise;
@@ -53,10 +87,10 @@
     if(typeof value !== 'string' || !value.trim() || value.length>max)error(`${label} must be 1–${max} characters.`);
     return value.trim();
   };
-  const summary = d => ({id:d.id,name:d.name,created:d.created,sections:d.units.length,characters:d.units.reduce((n,u)=>n+u.text.length,0)});
-  const brief = m => ({id:m.id,title:m.title,kind:m.kind,created:m.created,updated:m.updated,source_ids:m.source_ids,
+  const summary = d => ({id:d.id,name:d.name,course:d.course||'',created:d.created,sections:d.units.length,characters:d.units.reduce((n,u)=>n+u.text.length,0)});
+  const brief = m => ({id:m.id,title:m.title,course:m.course||'',difficulty:m.difficulty||'standard',review:m.items.filter(i=>i.status==='review').length,kind:m.kind,created:m.created,updated:m.updated,source_ids:m.source_ids,
     mode:m.mode,version:m.version,count:m.items.length,known:m.items.filter(i=>i.status==='known').length});
-  async function profile() {return await get('settings','profile') || defaultProfile();}
+  async function profile() {return normalizeProfile(await get('settings','profile'));}
   const sourceUnits = async sourceIds => {
     if(!Array.isArray(sourceIds)||!sourceIds.length||sourceIds.length>12 || sourceIds.some(s=>typeof s!=='string'))error('Choose 1–12 source files.');
     const docs=await Promise.all([...new Set(sourceIds)].map(s=>get('documents',s)));
@@ -282,7 +316,7 @@
       const ocrMode=body.get('ocr_mode')||'auto';
       if(!files.length||files.length>12)error('Choose 1–12 files.');
       const docs=[];
-      for(const f of files)docs.push({id:id(),name:f.name.slice(0,150),created:stamp(),units:await extract(f,ocrMode)});
+      for(const f of files)docs.push({id:id(),name:f.name.slice(0,150),course:courseOf(body.get('course')),created:stamp(),units:await extract(f,ocrMode)});
       await transaction(['documents'],'readwrite',tx=>{const store=tx.objectStore('documents');docs.forEach(d=>store.put(d));});
       return {ids:docs.map(d=>d.id)};
     }
@@ -290,16 +324,36 @@
       const title=needed(body.title,'Notes title',150);
       const text=needed(body.text,'Notes',300000);
       const units=split(text,'Text').map((u,i)=>({...u,id:String(i+1)}));
-      const did=id();await put('documents',{id:did,name:title,created:stamp(),units});return {id:did};
+      const did=id();await put('documents',{id:did,name:title,course:courseOf(body.course),created:stamp(),units});return {id:did};
     }
     if(bits[1]==='documents'&&bits[2]){
       const did=bits[2];const doc=await get('documents',did);
       if(!doc)error('Source not found.');
       if(method==='GET')return {...summary(doc),units:doc.units};
+      if(method==='PUT'){
+        if(body.course!==undefined)doc.course=courseOf(body.course);
+        if(body.units!==undefined){
+          if((await all('materials')).some(m=>m.source_ids.includes(did)))error('Source text is locked once a study set references it. Create a new corrected copy instead.');
+          if(!Array.isArray(body.units)||body.units.length!==doc.units.length)error('Invalid source sections.');
+          const updated=doc.units.map((u,i)=>({...u,text:needed(body.units[i],'Section text',300000)}));
+          if(updated.reduce((n,u)=>n+u.text.length,0)>300000)error('Notes exceed 300,000 characters.');doc.units=updated;
+        }
+        await put('documents',doc);return {ok:true};
+      }
       if(method==='DELETE'){
         if((await all('materials')).some(m=>m.source_ids.includes(did)))error('Delete the study sets using these notes first.');
         await remove('documents',did);return {ok:true};
       }
+    }
+    if(bits[1]==='import-cards'&&method==='POST'){
+      const title=needed(body.title,'Title',150),text=needed(body.text,'Flashcards',300000);
+      const rows=text.split(/\r?\n/).filter(x=>x.trim()).map((line,i)=>{const pos=line.indexOf('\t');if(pos<1)error('Line '+(i+1)+' needs a tab between term and definition.');return [needed(line.slice(0,pos),'Term',1500),needed(line.slice(pos+1),'Definition',8000)];});
+      if(rows.length>500)error('Import up to 500 cards.');
+      const did=id(),mid=id(),now=stamp(),course=courseOf(body.course);
+      const units=rows.map(([front,back],i)=>({id:String(i+1),label:'Imported card '+(i+1),text:front+'\n'+back}));
+      const items=rows.map(([front,back],i)=>({id:id(),front,back,refs:[did+':'+(i+1)],status:'new',rewarded:false}));
+      await transaction(['documents','materials'],'readwrite',tx=>{tx.objectStore('documents').put({id:did,name:title+' (imported)',course,created:now,units});tx.objectStore('materials').put({id:mid,title,course,kind:'flashcards',mode:'import',created:now,updated:now,source_ids:[did],items,version:1,messages:[],revisions:[]});});
+      return {id:mid,count:items.length};
     }
     if(bits[1]==='generate'&&method==='POST'){
       const title=needed(body.title,'Study set title',150);
@@ -309,22 +363,24 @@
       const units=await sourceUnits(source_ids);
       const count=Number(body.count)||12;
       if(!Number.isInteger(count)||count<3||count>30)error('Choose 3–30 study items.');
+      const difficulty=['easy','standard','hard','application'].includes(body.difficulty)?body.difficulty:'standard';
+      const full=kind==='flashcards'&&mode==='rules'&&body.full!==false;
       let items,processed;
       if(mode==='ai'){
         const sampled=body.focus?rank(units,String(body.focus),12,12000):diverse(units,Math.min(12,units.length));
-        const out=await aiRequest('generate',{kind,count,focus:String(body.focus||'').slice(0,500),sources:sampled});
+        const out=await aiRequest('generate',{kind,count,difficulty,focus:String(body.focus||'').slice(0,500),sources:sampled});
         items=validate(out.items,sampled.map(s=>s.ref),60);
-        if(kind!=='flashcards')items=items.slice(0,count);
+        items=items.slice(0,count);
         processed=sampled.length;
       }else{
-        const chosen=kind==='flashcards'?units:(body.focus?rank(units,String(body.focus),100,100000):units);
-        items=rules(chosen,kind,kind==='flashcards'?1000000:count);
-        processed=kind==='flashcards'?units.length:chosen.length;
+        const chosen=full?units:(body.focus?rank(units,String(body.focus),100,100000):units);
+        items=rules(chosen,kind,full?1000000:count);
+        processed=chosen.length;
       }
       if(!items.length)error('No usable study items found.');
       const mid=id(),now=stamp();
       const coverage={processed_sections:processed,total_sections:units.length};
-      await put('materials',{id:mid,title,kind,mode,created:now,updated:now,source_ids:[...new Set(source_ids)],items,coverage,version:1,messages:[],revisions:[]});
+      await put('materials',{id:mid,title,course:courseOf(body.course),difficulty:mode==='ai'?difficulty:'standard',kind,mode,created:now,updated:now,source_ids:[...new Set(source_ids)],items,coverage,version:1,messages:[],revisions:[]});
       return {id:mid,count:items.length,coverage};
     }
     if(bits[1]==='materials'&&bits[2]){
@@ -332,6 +388,7 @@
       if(!m)error('Study set not found.');
       if(bits.length===3){
         if(method==='GET')return rich(m,await sourceUnits(m.source_ids));
+        if(method==='PUT'){m.course=courseOf(body.course);await put('materials',m);return {ok:true};}
         if(method==='DELETE'){await remove('materials',mid);return {ok:true};}
       }
       if(bits[3]==='items'&&bits[4]&&method==='PUT'){
@@ -353,10 +410,11 @@
             if(!item){tx.abort();return;}
             const r=meta.get('profile');
             r.onsuccess=()=>{
-              const p=r.result||defaultProfile();p.rewardedIds??=[];
+              const p=normalizeProfile(r.result);
               const newlyEarned=body.status==='known'&&!p.rewardedIds.includes(item.id)?5:0;
               item.status=body.status;
-              if(newlyEarned){item.rewarded=true;p.rewardedIds.push(item.id);p.coins+=newlyEarned;meta.put(p);}
+              if(newlyEarned){item.rewarded=true;p.rewardedIds.push(item.id);p.coins+=newlyEarned;}
+              if(body.status!=='new'&&!p.studyDays.includes(dayKey()))p.studyDays.push(dayKey());meta.put(p);
               current.version++;current.updated=stamp();store.put(current);
               set({version:current.version,earned:newlyEarned});
             };
@@ -418,20 +476,20 @@
       }
     }
     if(bits[1]==='shop'){
-      if(method==='GET')return {profile:await profile(),themes:THEMES};
+      if(method==='GET'){const p=await profile();return {profile:p,themes:THEMES,catalog:CATALOG,streak:streak(p)};}
       if(method==='POST'&&(bits[2]==='buy'||bits[2]==='equip')){
-        const theme=THEMES.find(t=>t.id===body.theme);
+        const theme=CATALOG.find(t=>t.id===(body.item||body.theme));
         if(!theme)error('Unknown theme.');
         return transaction(['settings'],'readwrite',(tx,set)=>{
           const store=tx.objectStore('settings'),r=store.get('profile');
           r.onsuccess=()=>{
-            const p=r.result||defaultProfile();
+            const p=normalizeProfile(r.result);
             if(bits[2]==='buy'){
               if(p.unlocked.includes(theme.id)){tx.abort();return;}
               if(p.coins<theme.cost){tx.abort();return;}
               p.coins-=theme.cost;p.unlocked.push(theme.id);
             } else if(!p.unlocked.includes(theme.id)){tx.abort();return;}
-            p.equipped=theme.id;store.put(p);set({profile:p});
+            p.loadout[theme.category]=theme.id;p.equipped=p.loadout.theme;store.put(p);set({profile:p});
           };
         }).catch(()=>error('Not enough coins, or this theme is already unlocked.'));
       }
@@ -443,7 +501,8 @@
     if(!m)error('Study set not found.');
     const sources=await sourceUnits(m.source_ids);
     let body,mime,suffix;
-    if(format==='json'){
+    if(format==='tsv'){body=m.items.map(i=>[i.front,i.back].map(v=>v.replace(/[\r\n\t]+/g,' ')).join('\t')).join('\n');mime='text/tab-separated-values';suffix='tsv';}
+    else if(format==='json'){
       body=JSON.stringify({material:m,sources},null,2);mime='application/json';suffix='json';
     }else{
       const lookup=Object.fromEntries(sources.map(u=>[u.ref,u]));
@@ -473,7 +532,7 @@
     await transaction(['documents','materials','settings'],'readwrite',tx=>{
       const docs=tx.objectStore('documents'),materials=tx.objectStore('materials');
       backup.documents.forEach(d=>docs.put(d));backup.materials.forEach(m=>materials.put(m));
-      if(backup.profile&&typeof backup.profile.coins==='number'&&Array.isArray(backup.profile.unlocked))tx.objectStore('settings').put({...defaultProfile(),...backup.profile,id:'profile'});
+      if(backup.profile&&typeof backup.profile.coins==='number'&&Array.isArray(backup.profile.unlocked))tx.objectStore('settings').put(normalizeProfile({...backup.profile,id:'profile'}));
     });
     return {documents:backup.documents.length,materials:backup.materials.length};
   }

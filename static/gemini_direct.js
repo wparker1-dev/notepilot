@@ -46,7 +46,7 @@
       const count = Math.min(30, Math.max(3, Number(body.count) || 12));
       const kind = ['flashcards', 'guide', 'exam'].includes(body.kind) ? body.kind : 'flashcards';
       return {
-        prompt: `Create up to ${count} high-quality ${kind} study items entirely grounded in the sources. Include conceptual, comparison, and application questions where the notes support them. ${kind === 'guide' ? 'front = short section heading, back = organized explanation.' : 'front = question, back = correct supported answer.'} Focus: ${limited(body.focus, 500)}. Every item MUST have at least one matching source ref. Return JSON with an items array, each containing front, back and refs.\nSOURCES:\n${cited}`,
+        prompt: `Create up to ${count} high-quality ${kind} study items entirely grounded in the sources. Include conceptual, comparison, and application questions where the notes support them. ${kind === 'guide' ? 'front = short section heading, back = organized explanation.' : 'front = question, back = correct supported answer.'} Difficulty: ${ {easy:'simple recall and plain explanations',standard:'balanced recall and conceptual reasoning',hard:'challenging multi-step reasoning supported by the sources',application:'application and calculation problems only when the notes support them; otherwise conceptual scenarios'}[body.difficulty] || 'balanced recall and conceptual reasoning' }. For exams, include a clear worked explanation when the sources support it. Focus: ${limited(body.focus, 500)}. Every item MUST have at least one matching source ref. Return JSON with an items array, each containing front, back and refs.\nSOURCES:\n${cited}`,
         schema: itemsSchema
       };
     }
