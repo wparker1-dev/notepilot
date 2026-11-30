@@ -74,7 +74,18 @@ function updateFolders(){const values=[...new Set([...state.classes,...[...state
 function createClass(target){const box=el('form'),label=el('label','','Class name'),input=el('input');input.id='new-class-name';input.required=true;input.maxLength=80;input.placeholder='e.g. CS 382';label.htmlFor=input.id;const submit=el('button','primary','Create class');submit.type='submit';box.append(label,input,submit);box.addEventListener('submit',e=>{e.preventDefault();guard(async()=>{submit.disabled=true;try{const result=await api('/api/classes','POST',{name:input.value});await refresh();if(target==='upload'){$('upload-course').value=result.name;$('source-folder').value=result.name;renderSources();}else{$('library-folder').value=result.name;renderLibrary();}$('modal').close();toast('Created class: '+result.name);}finally{submit.disabled=false;}});});modal('Create class',box);input.focus();}
 $('new-class').addEventListener('click',()=>createClass('library'));
 $('new-upload-class').addEventListener('click',()=>createClass('upload'));
-async function moveFolder(type,id,course){const box=el('div'),input=el('input');input.value=course||'';input.maxLength=80;input.setAttribute('list','course-options');box.append(el('p','muted','Enter a class name or leave blank to move to Unfiled.'),input,button('Save class','primary',()=>guard(async()=>{await api('/api/'+type+'/'+id,'PUT',{course:input.value});$('modal').close();await refresh();toast('Class folder updated.');})));modal('Move to class folder',box);}
+async function moveFolder(type,id,course){
+ const form=el('form'),label=el('label','','Destination class'),select=el('select');
+ select.id='move-class-select';label.htmlFor=select.id;
+ const values=[...new Set([...state.classes,...state.documents.map(d=>d.course),...state.materials.map(m=>m.course),course].filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+ for(const [value,name] of [['','Unfiled'],...values.map(v=>[v,v])]){const option=el('option','',name);option.value=value;select.append(option);}
+ select.value=course||'';
+ const actions=el('div','row wrap');const save=el('button','primary','Save class');save.type='submit';
+ actions.append(button('Cancel','secondary',()=>$('modal').close()),save);
+ form.append(el('p','muted',values.length?'Choose an existing class or Unfiled.':'No classes yet. Use Create class in your library or upload page, then move this item.'),label,select,actions);
+ form.addEventListener('submit',e=>{e.preventDefault();guard(async()=>{save.disabled=true;try{await api('/api/'+type+'/'+id,'PUT',{course:select.value});await refresh();$('modal').close();toast('Class folder updated.');}finally{save.disabled=false;}});});
+ modal('Move to class folder',form);select.focus();
+}
 for(const id of ['source-folder','generate-folder'])$(id).addEventListener('change',renderSources);
 $('library-folder').addEventListener('change',renderLibrary);
 $('resume-review').addEventListener('click',()=>{const folder=$('library-folder').value;const m=state.materials.filter(m=>folder==='*'||(m.course||'')===folder).sort((a,b)=>b.review-a.review).find(m=>m.review>0);if(!m){toast('No items marked for review in this class.');return;}state.resumeWeak=m.id;location.hash='study/'+m.id;});
