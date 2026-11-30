@@ -44,7 +44,7 @@ def build() -> None:
             h.update(str(f.relative_to(ROOT)).encode())
             h.update(f.read_bytes())
     h.update((os.environ.get('GITHUB_RUN_ID','') + ':' + os.environ.get('GITHUB_RUN_ATTEMPT','')).encode())
-    version = 'v2.1.1-' + h.hexdigest()[:16]
+    version = 'v2.2.0-' + h.hexdigest()[:16]
     assets = OUTPUT / 'assets' / version
     shutil.copytree(ROOT / 'static', assets / 'static', dirs_exist_ok=True)
     shutil.copy2(OUTPUT / 'config.js', assets / 'config.js')

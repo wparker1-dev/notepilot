@@ -124,6 +124,24 @@ const api=window.NotePilotLocal.api;
  assert.ok(guide.count>0);
  let exam=await api('/api/generate','POST',{title:'Exam',kind:'exam',mode:'rules',source_ids:[sourceId],count:5});
  assert.ok(exam.count>0);
+ const sharing=window.NotePilotLocal;
+ for(const set of [imported,guide,exam]){
+   const original=await api('/api/materials/'+set.id);
+   for(const include of [false,true]){
+     const data=await sharing.createShare(set.id,include);
+     assert.equal(data.kind,original.kind);assert.equal(!!data.sources.length,include);
+     const token=await sharing.encodeShare(data);const decoded=await sharing.decodeShare(token);assert.deepEqual(decoded,data);
+     assert.ok(!JSON.stringify(data).includes('rewarded'));assert.ok(!('messages' in data));
+     const out=await sharing.importShare(decoded,'CS 382');const copy=await api('/api/materials/'+out.id);
+     assert.notEqual(copy.id,original.id);assert.equal(copy.kind,original.kind);assert.equal(copy.course,'CS 382');assert.equal(copy.mode,'shared');
+     assert.equal(copy.items.length,original.items.length);assert.ok(copy.items.every(i=>i.status==='new'&&!i.rewarded&&!original.items.some(x=>x.id===i.id)));
+     assert.ok(copy.items.every(i=>i.refs.every(r=>copy.sources.some(u=>u.ref===r))));assert.deepEqual(copy.messages,[]);
+   }
+ }
+ await assert.rejects(sharing.decodeShare('g!!!'),/Could not open/);
+ await assert.rejects(sharing.decodeShare('u'+'a'.repeat(16001)),/oversized/);
+ const data=await sharing.createShare(imported.id,false);data.items[0].refs=[99];await assert.rejects(sharing.importShare(data,''),/reference/);
+ console.log('PASS: sharing flashcards, guides, exams; optional cited sources; new IDs and review status; malformed and oversized links rejected');
  await assert.rejects(api('/api/documents/'+sourceId,'DELETE'),/Delete the study sets/);
  for(const record of (await api('/api/state')).materials)await api('/api/materials/'+record.id,'DELETE');
  for(const record of (await api('/api/state')).documents)await api('/api/documents/'+record.id,'DELETE');

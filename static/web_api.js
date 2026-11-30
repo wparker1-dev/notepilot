@@ -503,6 +503,44 @@
     }
     error('Action not supported.');
   }
+  // Shared sets contain only content deliberately selected by the sender.
+  const SHARE_MAX=1500000, LINK_MAX=16000;
+  function shareData(raw){
+    if(!raw||raw.format!=='notepilot-share-v1'||!['flashcards','guide','exam'].includes(raw.kind))error('Not a valid NotePilot shared set.');
+    const title=needed(raw.title,'Set title',150);
+    if(!Array.isArray(raw.items)||!raw.items.length||raw.items.length>500)error('A shared set must contain 1–500 items.');
+    if(!Array.isArray(raw.sources)||raw.sources.length>3000)error('Invalid shared source excerpts.');
+    const sources=raw.sources.map(u=>({name:needed(u.name,'Source name',150),label:needed(u.label,'Source label',300),text:needed(u.text,'Source excerpt',300000)}));
+    const items=raw.items.map(i=>{
+      if(!i||!Array.isArray(i.refs)||i.refs.some(r=>!Number.isInteger(r)||r<0||r>=sources.length))error('Invalid shared source reference.');
+      return {front:needed(i.front,'Question',1500),back:needed(i.back,'Answer',8000),refs:[...new Set(i.refs)]};
+    });
+    return {format:'notepilot-share-v1',title,kind:raw.kind,items,sources};
+  }
+  async function createShare(mid,includeSources=false){
+    const m=await get('materials',mid);if(!m)error('Study set not found.');
+    const cited=new Set(m.items.flatMap(i=>i.refs));
+    const sources=includeSources?(await sourceUnits(m.source_ids)).filter(u=>cited.has(u.ref)):[];
+    const lookup=new Map(sources.map((u,i)=>[u.ref,i]));
+    return shareData({format:'notepilot-share-v1',title:m.title,kind:m.kind,
+      sources:sources.map(u=>({name:u.name,label:u.label.slice(0,300),text:u.text})),items:m.items.map(i=>({front:i.front,back:i.back,refs:i.refs.filter(r=>lookup.has(r)).map(r=>lookup.get(r))}))});
+  }
+  function toBase64(bytes){let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+  function fromBase64(s){if(!/^[A-Za-z0-9_-]+$/.test(s))error('Invalid share link.');return Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));}
+  async function readLimited(stream){const reader=stream.getReader(),chunks=[];let n=0;try{while(true){const {done,value}=await reader.read();if(done)break;n+=value.length;if(n>SHARE_MAX){await reader.cancel();error('Shared set is too large.');}chunks.push(value);}}finally{reader.releaseLock();}const out=new Uint8Array(n);let pos=0;for(const c of chunks){out.set(c,pos);pos+=c.length;}return out;}
+  async function encodeShare(data){const bytes=new TextEncoder().encode(JSON.stringify(shareData(data)));if(bytes.length>SHARE_MAX)error('Set is too large to share in this format. Try a smaller set.');let packed=bytes,prefix='u';if(typeof CompressionStream!=='undefined'){packed=await readLimited(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip')));prefix='g';}return prefix+toBase64(packed);}
+  async function decodeShare(token){if(typeof token!=='string'||token.length>LINK_MAX||!['u','g'].includes(token[0]))error('Invalid or oversized share link. Ask the sender for a new link or share file.');try{let bytes=fromBase64(token.slice(1));if(token[0]==='g'){if(typeof DecompressionStream==='undefined')error('Use a newer browser to open compressed links.');bytes=await readLimited(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')));}return shareData(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)));}catch(e){error('Could not open shared set: '+e.message);}}
+  async function importShare(data,course){
+    const clean=shareData(data);if(new TextEncoder().encode(JSON.stringify(clean)).length>SHARE_MAX)error('Shared set is too large.');
+    course=courseOf(course);if(course==='*')course='';const mid=id(),did=id(),now=stamp();
+    // Preserve included excerpts; otherwise use explicitly labeled shared Q&A, not invented original citations.
+    const units=clean.sources.map((u,i)=>({id:'s'+i,label:(u.name+' — '+u.label).slice(0,450),text:u.text}));
+    const items=clean.items.map((i,n)=>{let refs=i.refs.map(r=>did+':s'+r);if(!refs.length){units.push({id:'q'+n,label:'Shared study item '+(n+1)+' (not original notes)',text:i.front+'\n'+i.back});refs=[did+':q'+n];}return {id:id(),front:i.front,back:i.back,refs,status:'new',rewarded:false};});
+    await transaction(['documents','materials'],'readwrite',tx=>{tx.objectStore('documents').put({id:did,name:(clean.title+' (shared excerpts)').slice(0,150),course,created:now,units});tx.objectStore('materials').put({id:mid,title:clean.title,course,kind:clean.kind,mode:'shared',created:now,updated:now,source_ids:[did],items,version:1,messages:[],revisions:[]});});
+    return {id:mid,count:items.length};
+  }
+  async function readShareFile(file){if(!file||file.size>SHARE_MAX)error('Shared set file is too large.');try{return shareData(JSON.parse(await file.text()));}catch(e){error('Could not open shared set file: '+e.message);}}
+  function downloadShare(data){const text=JSON.stringify(shareData(data));if(new TextEncoder().encode(text).length>SHARE_MAX)error('Shared set file is too large.');const url=URL.createObjectURL(new Blob([text],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='notepilot-shared-set.npshare.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);}
   async function exportSet(mid,format){
     const m=await get('materials',mid);
     if(!m)error('Study set not found.');
@@ -545,7 +583,7 @@
     });
     return {documents:backup.documents.length,materials:backup.materials.length};
   }
-  window.NotePilotLocal={version:'2.1.1',api:handle,exportSet,exportWorkspace,importWorkspace,profile,
+  window.NotePilotLocal={version:'2.2.0',api:handle,exportSet,exportWorkspace,importWorkspace,profile,createShare,encodeShare,decodeShare,importShare,readShareFile,downloadShare,LINK_MAX,
     setUploadProgress:fn=>{uploadProgress=typeof fn==='function'?fn:()=>{};}
   };
 })();

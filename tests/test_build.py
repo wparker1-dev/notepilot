@@ -40,7 +40,7 @@ class BuildTests(unittest.TestCase):
             self.assertEqual(len(refs),6)
             self.assertEqual(len({ref.split('/')[1] for ref in refs}),1)
             for ref in refs: self.assertTrue((pathlib.Path(d) / ref).is_file(),ref)
-            self.assertIn('v2.1.1',html)
+            self.assertIn('v2.2.0',html)
             self.assertIn(test_key,(pathlib.Path(d) / next(ref for ref in refs if ref.endswith('/config.js'))).read_text())
 
 if __name__ == '__main__':

@@ -72,6 +72,40 @@ with sync_playwright() as p:
     expect(page.locator('#study-heading')).to_have_text('Additional')
     page.locator('#nav-library').click()
     expect(page.locator('#material-grid')).to_contain_text('Additional')
+    # Share an existing set and import the link as a new, independently saved copy.
+    page.locator('#material-grid article').filter(has_text='Computer architecture').get_by_role('button',name='Share',exact=True).click()
+    expect(page.locator('#share-link')).not_to_have_value('')
+    link=page.locator('#share-link').input_value()
+    token=link.split('#share=')[1]
+    shared=page.evaluate('(t)=>NotePilotLocal.decodeShare(t)',token)
+    assert shared['sources']==[] and 'status' not in shared['items'][0]
+    page.locator('#share-sources').check()
+    expect(page.locator('#share-status')).to_contain_text('snapshot')
+    token_with_notes=page.locator('#share-link').input_value().split('#share=')[1]
+    assert page.evaluate('(t)=>NotePilotLocal.decodeShare(t)',token_with_notes)['sources']
+    page.locator('#modal-close').click()
+    page.evaluate('(t)=>location.hash="share="+t',token)
+    expect(page.locator('#modal-title')).to_have_text('Open shared study set')
+    expect(page.locator('#modal-body')).to_contain_text('Computer architecture')
+    page.locator('#share-course').select_option('CS 382')
+    page.get_by_role('button',name='Add to my study sets').click()
+    expect(page.locator('#study-heading')).to_have_text('Computer architecture')
+    expect(page.locator('#study-progress')).to_have_text('0/2 marked known')
+    expect(page.locator('#modal')).to_be_hidden()
+    result=page.evaluate("async()=>{const m=(await NotePilotLocal.api('/api/state')).materials.filter(m=>m.title==='Computer architecture');return m.map(x=>({known:x.known,course:x.course,id:x.id,mode:x.mode}));}")
+    assert len(result)==2 and len({m['id'] for m in result})==2 and sorted(m['known'] for m in result)==[0,1]
+    assert all(m['course']=='CS 382' for m in result)
+    page.locator('#nav-library').click()
+    page.evaluate('location.hash="share=invalid!"')
+    expect(page.locator('#modal-title')).to_have_text('Cannot open shared set')
+    page.get_by_role('button',name='Back to library').click()
+    expect(page.locator('#modal')).to_be_hidden()
+    # Download format is accepted by the shared file importer for all types.
+    import json
+    page.locator('#share-file').set_input_files({'name':'set.npshare.json','mimeType':'application/json','buffer':json.dumps(shared).encode()})
+    expect(page.locator('#modal-title')).to_have_text('Open shared study set')
+    page.get_by_role('button',name='Cancel',exact=True).click()
+    expect(page.locator('#modal')).to_be_hidden()
     page.locator('#focus-toggle').click()
     expect(page.locator('html')).to_have_class(re.compile('focus-mode'))
     page.locator('#focus-toggle').click()
@@ -81,5 +115,5 @@ with sync_playwright() as p:
     page.set_viewport_size({'width':390,'height':844})
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), 'mobile horizontal overflow'
     assert not errors, errors
-    print('PASS: Chromium DOM controls: 37 cosmetics, legacy coins/theme, purchase avatar/card skin, classes, import validation, flashcard review rewards, focus mode, narrow viewport (mock storage).')
+    print('PASS: Chromium DOM controls: 37 cosmetics, legacy coins/theme, purchase avatar/card skin, classes, import validation, flashcard review rewards, focus mode, shared link preview, class assignment, independent progress, invalid link and share-file preview, narrow viewport (mock storage).')
     browser.close()

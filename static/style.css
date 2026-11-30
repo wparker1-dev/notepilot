@@ -57,3 +57,14 @@
   margin: 0;
   min-height: 42px;
 }
+
+/* Shared set controls */
+.share-option{display:flex;align-items:center;gap:10px;margin:14px 0;}
+.share-option input{width:auto;flex:none;}
+#share-link{width:100%;overflow-wrap:anywhere;}
+#modal .row{flex-wrap:wrap;}
+
+#modal-body .shared-preview .row{margin-top:12px;align-items:center;}
+#modal-body .shared-preview .row > button{margin-top:0;}
+.shared-preview .excerpt{overflow-wrap:anywhere;max-height:240px;overflow-y:auto;}
+.shared-preview .excerpt p{margin-bottom:12px;}
