@@ -47,3 +47,13 @@
 
 /* v2.1.1: explicit status and usable forms */
 .startup-notice{max-width:1100px;margin:14px auto;padding:12px 18px;background:#eef2ff;border:1px solid #cdd5fd;border-radius:8px;color:#303e76;font-size:14px}.startup-error,.modal-error{color:#9d263b;background:#fff0f1;border:1px solid #efb7bf;padding:10px;border-radius:8px}.modal-error{margin-top:12px}#new-upload-class{margin-top:8px}#modal-body form .primary{margin-top:12px}.course-panel .row{flex-wrap:wrap}.shop-tabs button{font-size:14px}.shop-card .cosmetic-preview{flex-shrink:0}
+
+/* Keep both Move to class dialog actions on the same baseline. */
+#modal-body form #move-class-select + .row {
+  margin-top: 12px;
+  align-items: center;
+}
+#modal-body form #move-class-select + .row > button {
+  margin: 0;
+  min-height: 42px;
+}
